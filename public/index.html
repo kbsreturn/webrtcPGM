@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>WebRTC 스트리밍 시스템</title>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            margin: 0;
+            padding: 0;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+        .container {
+            background: white;
+            padding: 40px;
+            border-radius: 15px;
+            box-shadow: 0 20px 40px rgba(0,0,0,0.1);
+            text-align: center;
+            max-width: 600px;
+            width: 90%;
+        }
+        h1 {
+            color: #333;
+            margin-bottom: 30px;
+            font-size: 2.5em;
+        }
+        .description {
+            color: #666;
+            margin-bottom: 40px;
+            line-height: 1.6;
+        }
+        .button-group {
+            display: flex;
+            gap: 20px;
+            justify-content: center;
+            flex-wrap: wrap;
+            margin-bottom: 20px;
+        }
+        .btn {
+            padding: 15px 30px;
+            border: none;
+            border-radius: 8px;
+            font-size: 16px;
+            font-weight: 600;
+            cursor: pointer;
+            text-decoration: none;
+            display: inline-block;
+            transition: all 0.3s ease;
+            min-width: 150px;
+        }
+        .btn-sender {
+            background: #007bff;
+            color: white;
+        }
+        .btn-sender:hover {
+            background: #0056b3;
+            transform: translateY(-2px);
+        }
+        .btn-viewer {
+            background: #28a745;
+            color: white;
+        }
+        .btn-viewer:hover {
+            background: #1e7e34;
+            transform: translateY(-2px);
+        }
+        .btn-admin {
+            background: #dc3545;
+            color: white;
+        }
+        .btn-admin:hover {
+            background: #c82333;
+            transform: translateY(-2px);
+        }
+        .permission-notice {
+            background: #fff3cd;
+            border: 1px solid #ffeaa7;
+            color: #856404;
+            padding: 10px;
+            border-radius: 5px;
+            margin-top: 10px;
+            font-size: 14px;
+        }
+        .info {
+            margin-top: 30px;
+            padding: 20px;
+            background: #f8f9fa;
+            border-radius: 8px;
+            color: #666;
+            font-size: 14px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🎥 WebRTC 스트리밍</h1>
+        <div class="description">
+            실시간 비디오 스트리밍을 위한 WebRTC 시스템입니다.<br>
+            송신자와 뷰어 중 선택하여 시작하세요.
+        </div>
+        
+        <div class="button-group">
+            <a href="/sender" class="btn btn-sender">📹 송신자</a>
+            <a href="/viewer" class="btn btn-viewer">👁️ 뷰어</a>
+        </div>
+        
+        <div class="button-group">
+            <a href="/channel-manager" class="btn btn-admin">🎮 Remote Control</a>
+        </div>
+        <div class="permission-notice">
+            ⚠️ Remote Control은 권한이 필요합니다. 비밀번호를 입력해야 합니다.
+        </div>
+        
+        <div class="info">
+            <strong>사용 방법:</strong><br>
+            1. 송신자 페이지에서 스트리밍을 시작하세요<br>
+            2. 뷰어 페이지에서 실시간 영상을 시청하세요<br>
+            3. 뷰어채널변경은 관리자 권한이 필요합니다<br>
+            4. KBS 사내망 환경에서는 작동하지 않습니다
+        </div>
+    </div>
+</body>
+</html> 

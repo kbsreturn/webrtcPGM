@@ -1,0 +1,786 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>WebRTC Viewer</title>
+    <style>
+        body { font-family: Arial, sans-serif; margin: 20px; background-color: #f4f4f4; color: #333; }
+        h1 { color: #0056b3; text-align: center; width: 100%; }
+        /* Main container for video */
+        .main-content-area {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            width: 100%;
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+
+        .video-container {
+            background-color: #fff;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+            width: 100%;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+        
+        .video-wrapper {
+            position: relative;
+            display: inline-block;
+            margin-bottom: 10px;
+            border: 2px solid #ddd;
+            border-radius: 8px;
+            background-color: #000;
+        }
+        
+        .video-container video {
+            display: block;
+            background-color: #000;
+            border-radius: 6px;
+            object-fit: contain;
+        }
+        
+        /* 리사이즈 핸들 */
+        .resize-handle {
+            position: absolute;
+            width: 20px;
+            height: 20px;
+            background: rgba(0, 123, 255, 0.8);
+            border: 2px solid white;
+            border-radius: 50%;
+            cursor: se-resize;
+            z-index: 1000;
+            transition: all 0.2s ease;
+        }
+        
+        .resize-handle:hover {
+            background: rgba(0, 123, 255, 1);
+            transform: scale(1.2);
+        }
+        
+        .resize-handle.bottom-right {
+            bottom: -10px;
+            right: -10px;
+        }
+        
+        /* 리사이즈 중일 때 커서 스타일 */
+        .resizing {
+            cursor: se-resize !important;
+        }
+        
+        /* 오디오 레벨 미터 스타일 */
+        .audio-meter {
+            margin: 15px 0;
+            padding: 15px;
+            background: #f8f9fa;
+            border-radius: 8px;
+            border: 1px solid #dee2e6;
+            width: 100%;
+            max-width: 400px;
+        }
+        
+        .channel-meter {
+            margin: 10px 0;
+            padding: 10px;
+            background: white;
+            border-radius: 6px;
+            border: 1px solid #dee2e6;
+        }
+        
+        .channel-label {
+            font-weight: bold;
+            color: #333;
+            margin-bottom: 5px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        
+        .meter-bar {
+            width: 100%;
+            height: 20px;
+            background: #e9ecef;
+            border-radius: 10px;
+            overflow: hidden;
+            position: relative;
+        }
+        
+        .meter-fill {
+            height: 100%;
+            background: linear-gradient(to right, #28a745, #ffc107, #dc3545);
+            border-radius: 10px;
+            transition: width 0.1s ease;
+            min-width: 2px;
+        }
+        
+        .meter-peak {
+            position: absolute;
+            top: 0;
+            height: 100%;
+            width: 2px;
+            background: #dc3545;
+            border-radius: 1px;
+            transition: left 0.1s ease;
+        }
+        
+        .level-text {
+            font-size: 12px;
+            color: #666;
+            margin-top: 3px;
+        }
+        
+        .audio-controls {
+            display: flex;
+            gap: 10px;
+            margin-top: 10px;
+            justify-content: center;
+        }
+        
+        .audio-controls button {
+            padding: 8px 15px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 12px;
+            transition: all 0.2s ease;
+        }
+        
+        .audio-controls button:hover {
+            transform: translateY(-1px);
+        }
+        
+        .video-container .status { margin-top: 15px; padding: 10px; background-color: #e9ecef; border-radius: 5px; width: 100%; text-align: center; }
+        .video-container button { padding: 10px; margin-top: 10px; border-radius: 5px; border: 1px solid #ccc; background-color: #28a745; color: white; cursor: pointer; }
+        .video-container button:hover { background-color: #1e7e34; }
+        
+        .size-info {
+            margin-top: 10px;
+            padding: 8px 12px;
+            background-color: #f8f9fa;
+            border-radius: 5px;
+            font-size: 14px;
+            color: #666;
+        }
+
+        /* 반응형 디자인 */
+        @media (max-width: 1200px) {
+            .main-content-area {
+                width: 95%;
+            }
+        }
+
+        .meter-horizontal {
+            margin: 10px 0 20px 0;
+        }
+        .meter-label {
+            font-size: 14px;
+            color: #333;
+            margin-bottom: 2px;
+        }
+        .meter-bar-bg {
+            position: relative;
+            width: 320px;
+            height: 18px;
+            background: #222;
+            border-radius: 6px;
+            overflow: hidden;
+            margin-bottom: 8px;
+        }
+        .meter-bar-fill {
+            position: absolute;
+            left: 0; top: 0; bottom: 0;
+            width: 0%;
+            background: linear-gradient(to right, #28a745 60%, #ffc107 80%, #dc3545 100%);
+            border-radius: 6px;
+            transition: width 0.1s;
+        }
+        .meter-peak {
+            position: absolute;
+            top: 0; bottom: 0;
+            width: 2px;
+            background: #fff;
+            opacity: 0.8;
+            transition: left 0.1s;
+        }
+        .meter-ticks {
+            position: absolute;
+            top: 100%;
+            left: 0;
+            width: 100%;
+            font-size: 10px;
+            color: #bbb;
+            display: flex;
+            justify-content: space-between;
+            pointer-events: none;
+        }
+        .meter-ticks span {
+            position: absolute;
+            transform: translateX(-50%);
+        }
+    </style>
+</head>
+<body>
+    <h1>WebRTC Viewer</h1>
+    <div class="main-content-area">
+        <div class="video-container">
+            <h2>WebRTC Stream</h2>
+            <div class="video-wrapper" id="videoWrapper">
+                <video id="remoteVideo" autoplay playsinline controls></video>
+                <div class="resize-handle bottom-right" id="resizeHandle"></div>
+            </div>
+            <div class="size-info" id="sizeInfo">크기: 640 x 360px</div>
+            
+            <!-- 오디오 레벨 미터 -->
+            <div class="audio-meter" id="audioMeter" style="display: none;">
+                <h3 style="margin: 0 0 10px 0; text-align: center; color: #333;">🎵 Audio Level Meters</h3>
+                
+                <div class="meter-horizontal">
+                    <div class="meter-label">Channel 1 (Left)</div>
+                    <div class="meter-bar-bg">
+                        <div class="meter-bar-fill" id="ch1Fill"></div>
+                        <div class="meter-peak" id="ch1Peak"></div>
+                        <!-- 눈금 표시 -->
+                        <div class="meter-ticks">
+                            <span style="left:0%">-60</span>
+                            <span style="left:16.6%">-50</span>
+                            <span style="left:33.3%">-40</span>
+                            <span style="left:50%">-30</span>
+                            <span style="left:66.6%">-20</span>
+                            <span style="left:83.3%">-10</span>
+                            <span style="left:100%">0</span>
+                        </div>
+                    </div>
+                </div>
+                
+                <div class="meter-horizontal">
+                    <div class="meter-label">Channel 2 (Right)</div>
+                    <div class="meter-bar-bg">
+                        <div class="meter-bar-fill" id="ch2Fill"></div>
+                        <div class="meter-peak" id="ch2Peak"></div>
+                        <!-- 눈금 표시 -->
+                        <div class="meter-ticks">
+                            <span style="left:0%">-60</span>
+                            <span style="left:16.6%">-50</span>
+                            <span style="left:33.3%">-40</span>
+                            <span style="left:50%">-30</span>
+                            <span style="left:66.6%">-20</span>
+                            <span style="left:83.3%">-10</span>
+                            <span style="left:100%">0</span>
+                        </div>
+                    </div>
+                </div>
+                
+                <div class="audio-controls">
+                    <button id="pauseMeter" style="background: #ffc107; color: #212529;">⏸️ Pause</button>
+                    <button id="resetMeter" style="background: #6c757d; color: white;">🔄 Reset Peak</button>
+                </div>
+                <div style="margin-top:10px; text-align:center;">
+                    <button id="listenLeft">채널 1만 듣기</button>
+                    <button id="listenRight">채널 2만 듣기</button>
+                    <button id="listenStereo">스테레오 듣기</button>
+                </div>
+            </div>
+            
+            <button id="connectButton">Connect to Stream</button>
+            <button id="muteButton" style="margin-left: 10px;">Mute Audio</button>
+            <button id="resetSizeButton" style="margin-left: 10px; background-color: #6c757d;">Reset Size</button>
+            <div class="status" id="status">Status: Idle</div>
+        </div>
+    </div>
+
+    <script src="/socket.io/socket.io.js"></script>
+    <script>
+        const remoteVideo = document.getElementById('remoteVideo');
+        const connectButton = document.getElementById('connectButton');
+        const muteButton = document.getElementById('muteButton');
+        const resetSizeButton = document.getElementById('resetSizeButton');
+        const statusDiv = document.getElementById('status');
+        const videoWrapper = document.getElementById('videoWrapper');
+        const resizeHandle = document.getElementById('resizeHandle');
+        const sizeInfo = document.getElementById('sizeInfo');
+        const audioMeter = document.getElementById('audioMeter');
+        const pauseMeter = document.getElementById('pauseMeter');
+        const resetMeter = document.getElementById('resetMeter');
+        const socket = io();
+
+        // 채널별 오디오 웨이브폼 관련 변수
+        // let waveformAudioContext, splitter, analyserL, analyserR, dataArrayL, dataArrayR, animationIdStereo;
+        // const waveformCanvasL = document.getElementById('waveformCanvasL');
+        // const waveformCanvasR = document.getElementById('waveformCanvasR');
+
+        let pc;
+        let senderSocketId;
+        let isMuted = false;
+        
+        // 리사이즈 관련 변수
+        let isResizing = false;
+        let startX, startY, startWidth, startHeight;
+        let minWidth = 200;
+        let minHeight = 150;
+        let defaultWidth = 640;
+        let defaultHeight = 360;
+
+        // 오디오 레벨 미터 관련 변수
+        let audioContext;
+        let analyser;
+        let scriptProcessor;
+        let isMeterPaused = false;
+        let ch1PeakLevel = 0;
+        let ch2PeakLevel = 0;
+        
+        // 채널별 오디오 청취 제어
+        let audioCtx, splitterListen, merger, sourceNode;
+        let currentListenMode = 'stereo'; // 'left', 'right', 'stereo'
+        let gainMuteL, gainMuteR;
+
+        // 초기 크기 설정
+        remoteVideo.style.width = defaultWidth + 'px';
+        remoteVideo.style.height = defaultHeight + 'px';
+        updateSizeInfo();
+
+        // 채널별 오디오 웨이브폼 초기화 (딜레이 포함)
+        // function initStereoAudioWaveform(stream) { ... }
+        // function drawWaveformStereo() { ... }
+
+        // 오디오 레벨 미터 초기화
+        function initAudioMeter(stream) {
+            try {
+                audioContext = new (window.AudioContext || window.webkitAudioContext)();
+                analyser = audioContext.createAnalyser();
+                analyser.fftSize = 2048;
+                analyser.smoothingTimeConstant = 0.3;
+                
+                const source = audioContext.createMediaStreamSource(stream);
+                source.connect(analyser);
+                
+                // 스테레오 채널 분석을 위한 스크립트 프로세서
+                scriptProcessor = audioContext.createScriptProcessor(4096, 2, 2);
+                analyser.connect(scriptProcessor);
+                scriptProcessor.connect(audioContext.destination);
+                
+                scriptProcessor.onaudioprocess = function(event) {
+                    if (isMeterPaused) return;
+                    
+                    const inputBuffer = event.inputBuffer;
+                    const leftChannel = inputBuffer.getChannelData(0);
+                    const rightChannel = inputBuffer.getChannelData(1);
+                    
+                    // RMS (Root Mean Square) 계산
+                    let ch1RMS = 0;
+                    let ch2RMS = 0;
+                    
+                    for (let i = 0; i < leftChannel.length; i++) {
+                        ch1RMS += leftChannel[i] * leftChannel[i];
+                        ch2RMS += rightChannel[i] * rightChannel[i];
+                    }
+                    
+                    ch1RMS = Math.sqrt(ch1RMS / leftChannel.length);
+                    ch2RMS = Math.sqrt(ch2RMS / rightChannel.length);
+                    
+                    // dB 변환 (참조 레벨: 1.0)
+                    const ch1dB = 20 * Math.log10(Math.max(ch1RMS, 1e-10));
+                    const ch2dB = 20 * Math.log10(Math.max(ch2RMS, 1e-10));
+                    
+                    // 퍼센트 변환 (0dB = 100%, -60dB = 0%)
+                    const ch1Percent = Math.max(0, Math.min(100, (ch1dB + 60) / 60 * 100));
+                    const ch2Percent = Math.max(0, Math.min(100, (ch2dB + 60) / 60 * 100));
+                    
+                    // 피크 레벨 업데이트
+                    ch1PeakLevel = Math.max(ch1PeakLevel, ch1Percent);
+                    ch2PeakLevel = Math.max(ch2PeakLevel, ch2Percent);
+                    
+                    updateMeterDisplay(ch1Percent, ch2Percent, ch1dB, ch2dB);
+                };
+                
+                // 오디오 웨이브폼 초기화 (딜레이 500ms)
+                // setTimeout(() => {
+                //     initStereoAudioWaveform(stream);
+                // }, 500);
+                
+                audioMeter.style.display = 'block';
+                console.log('Audio meter and waveform initialized');
+            } catch (e) {
+                console.error('Error initializing audio meter:', e);
+            }
+        }
+
+        // 미터 디스플레이 업데이트
+        function updateMeterDisplay(ch1Percent, ch2Percent, ch1dB, ch2dB) {
+            const ch1Fill = document.getElementById('ch1Fill');
+            const ch2Fill = document.getElementById('ch2Fill');
+            const ch1Peak = document.getElementById('ch1Peak');
+            const ch2Peak = document.getElementById('ch2Peak');
+            
+            // 채널 1 업데이트
+            ch1Fill.style.width = ch1Percent + '%';
+            ch1Peak.style.left = ch1PeakLevel + '%';
+            
+            // 채널 2 업데이트
+            ch2Fill.style.width = ch2Percent + '%';
+            ch2Peak.style.left = ch2PeakLevel + '%';
+        }
+
+        // 미터 일시정지/재개
+        pauseMeter.onclick = () => {
+            isMeterPaused = !isMeterPaused;
+            pauseMeter.textContent = isMeterPaused ? '▶️ Resume' : '⏸️ Pause';
+            pauseMeter.style.background = isMeterPaused ? '#28a745' : '#ffc107';
+        };
+
+        // 피크 레벨 리셋
+        resetMeter.onclick = () => {
+            ch1PeakLevel = 0;
+            ch2PeakLevel = 0;
+            const ch1Peak = document.getElementById('ch1Peak');
+            const ch2Peak = document.getElementById('ch2Peak');
+            ch1Peak.style.left = '0%';
+            ch2Peak.style.left = '0%';
+        };
+
+        function forceStereoInSDP(sdp) {
+            return sdp.replace(/a=fmtp:111 ([^\r\n]*)/g, (line, params) => {
+                // 이미 stereo=1이 있으면 그대로
+                if (/stereo=1/.test(params)) return line;
+                // 옵션이 이미 있으면 세미콜론으로 구분, 없으면 바로 추가
+                const sep = params.trim().length > 0 && !params.trim().endsWith(';') ? ';' : '';
+                return `a=fmtp:111 ${params}${sep}stereo=1;sprop-stereo=1`;
+            });
+        }
+
+        const pc_config = {
+            iceServers: [
+                { urls: 'stun:stun.l.google.com:19302' },
+                { urls: 'stun:stun1.l.google.com:19302' },
+                { urls: 'stun:stun2.l.google.com:19302' },
+                {
+                    urls: 'turn:121.141.4.68:3478',
+                    username: 'webrtcuser',
+                    credential: 'webrtctestpass'
+                }
+            ]
+        };
+
+        // 리사이즈 기능
+        function initResize() {
+            resizeHandle.addEventListener('mousedown', startResize);
+            document.addEventListener('mousemove', resize);
+            document.addEventListener('mouseup', stopResize);
+            
+            // 터치 이벤트 지원
+            resizeHandle.addEventListener('touchstart', startResizeTouch);
+            document.addEventListener('touchmove', resizeTouch);
+            document.addEventListener('touchend', stopResize);
+        }
+
+        function startResize(e) {
+            e.preventDefault();
+            isResizing = true;
+            startX = e.clientX;
+            startY = e.clientY;
+            startWidth = parseInt(remoteVideo.style.width);
+            startHeight = parseInt(remoteVideo.style.height);
+            
+            document.body.classList.add('resizing');
+        }
+
+        function startResizeTouch(e) {
+            e.preventDefault();
+            isResizing = true;
+            const touch = e.touches[0];
+            startX = touch.clientX;
+            startY = touch.clientY;
+            startWidth = parseInt(remoteVideo.style.width);
+            startHeight = parseInt(remoteVideo.style.height);
+            
+            document.body.classList.add('resizing');
+        }
+
+        function resize(e) {
+            if (!isResizing) return;
+            
+            e.preventDefault();
+            const deltaX = e.clientX - startX;
+            const deltaY = e.clientY - startY;
+            
+            const newWidth = Math.max(minWidth, startWidth + deltaX);
+            const newHeight = Math.max(minHeight, startHeight + deltaY);
+            
+            remoteVideo.style.width = newWidth + 'px';
+            remoteVideo.style.height = newHeight + 'px';
+            
+            updateSizeInfo();
+        }
+
+        function resizeTouch(e) {
+            if (!isResizing) return;
+            
+            e.preventDefault();
+            const touch = e.touches[0];
+            const deltaX = touch.clientX - startX;
+            const deltaY = touch.clientY - startY;
+            
+            const newWidth = Math.max(minWidth, startWidth + deltaX);
+            const newHeight = Math.max(minHeight, startHeight + deltaY);
+            
+            remoteVideo.style.width = newWidth + 'px';
+            remoteVideo.style.height = newHeight + 'px';
+            
+            updateSizeInfo();
+        }
+
+        function stopResize() {
+            isResizing = false;
+            document.body.classList.remove('resizing');
+        }
+
+        function updateSizeInfo() {
+            const width = parseInt(remoteVideo.style.width);
+            const height = parseInt(remoteVideo.style.height);
+            sizeInfo.textContent = `크기: ${width} x ${height}px`;
+        }
+
+        function resetSize() {
+            remoteVideo.style.width = defaultWidth + 'px';
+            remoteVideo.style.height = defaultHeight + 'px';
+            updateSizeInfo();
+        }
+
+        // 리사이즈 초기화
+        initResize();
+
+        function createPeerConnection() {
+            pc = new RTCPeerConnection(pc_config);
+
+            pc.onicecandidate = (event) => {
+                if (event.candidate && senderSocketId) {
+                    socket.emit('candidate', { candidate: event.candidate, toSocketId: senderSocketId });
+                }
+            };
+
+            pc.ontrack = (event) => {
+                console.log('Track received:', event.track.kind);
+                console.log('Track enabled:', event.track.enabled);
+                console.log('Track muted:', event.track.muted);
+                
+                if (event.streams && event.streams[0]) {
+                    const stream = event.streams[0];
+                    remoteVideo.srcObject = stream;
+                    console.log('Stream audio tracks:', stream.getAudioTracks().length);
+                    console.log('Stream video tracks:', stream.getVideoTracks().length);
+                    statusDiv.textContent = 'Status: Receiving stream!';
+                    
+                    // 오디오 트랙이 있으면 'playing' 이벤트 후 미터 초기화
+                    if (stream.getAudioTracks().length > 0) {
+                        remoteVideo.onplaying = () => {
+                            remoteVideo.muted = true;
+                            initAudioMeter(stream);
+                            setupChannelAudio(stream);
+                            // 한 번만 실행되도록 리스너 해제
+                            remoteVideo.onplaying = null;
+                        };
+                    }
+                } else {
+                    // Safari sometimes uses a different property
+                    let inboundStream = new MediaStream(event.track);
+                    remoteVideo.srcObject = inboundStream;
+                    remoteVideo.muted = true; // ← 이 줄 추가!
+                    console.log('Safari fallback - Track kind:', event.track.kind);
+                    statusDiv.textContent = 'Status: Receiving stream (Safari fallback)!';
+                    // 오디오 트랙인 경우 'playing' 이벤트 후 미터 초기화
+                    if (event.track.kind === 'audio') {
+                        remoteVideo.onplaying = () => {
+                            initAudioMeter(inboundStream);
+                            setupChannelAudio(inboundStream);
+                            remoteVideo.onplaying = null;
+                        };
+                    }
+                }
+            };
+
+            pc.oniceconnectionstatechange = () => {
+                console.log(`PeerConnection state: ${pc.iceConnectionState}`);
+                statusDiv.textContent = `Status: Connection is ${pc.iceConnectionState}`;
+                if (pc.iceConnectionState === 'failed' || pc.iceConnectionState === 'disconnected' || pc.iceConnectionState === 'closed') {
+                   // 연결 실패 또는 종료 시 재연결 시도 등의 로직 추가 가능
+                   // connectButton.disabled = false; // 이 부분은 페이지 로드 시 ID 입력 후 자동 연결로 변경되므로 제거
+                   statusDiv.textContent = 'Status: Disconnected. Try reconnecting.';
+                   
+                   // 오디오 미터 및 웨이브폼 정리
+                   if (scriptProcessor) {
+                       scriptProcessor.disconnect();
+                   }
+                   // if (waveformAnimationId) {
+                   //     cancelAnimationFrame(waveformAnimationId);
+                   // }
+                   if (audioContext) {
+                       audioContext.close();
+                   }
+                   audioMeter.style.display = 'none';
+                }
+            };
+        }
+
+        // 페이지 로드 시 ID 입력받고 자동 연결
+        window.onload = function() {
+            connectButton.style.display = 'none'; // 버튼 숨김
+            // 랜덤 ID 생성 (예: 'viewer_' + 8자리 랜덤 문자열)
+            function generateRandomId() {
+                return 'viewer_' + Math.random().toString(36).substr(2, 8);
+            }
+            let viewerId = generateRandomId();
+            statusDiv.textContent = 'Status: Connecting...';
+            socket.emit('viewer-connect', { viewerId }); // 랜덤 ID와 함께 connect 요청
+        };
+
+        muteButton.onclick = () => {
+            if (remoteVideo.srcObject) {
+                const audioTracks = remoteVideo.srcObject.getAudioTracks();
+                if (audioTracks.length > 0) {
+                    isMuted = !isMuted;
+                    audioTracks.forEach(track => {
+                        track.enabled = !isMuted;
+                    });
+                    muteButton.textContent = isMuted ? 'Unmute Audio' : 'Mute Audio';
+                    statusDiv.textContent = isMuted ? 'Status: Audio muted' : 'Status: Audio unmuted';
+                }
+            }
+        };
+
+        resetSizeButton.onclick = () => {
+            resetSize();
+            statusDiv.textContent = 'Status: Video size reset to default';
+        };
+
+        socket.on('sender-available', (data) => {
+            // 이 이벤트는 뷰어가 먼저 연결하고 송신자가 나중에 연결될 때 사용될 수 있음
+            // 현재 로직에서는 viewer-connect 후 offer를 기다림
+            console.log('Sender is available:', data.senderSocketId);
+            // senderSocketId = data.senderSocketId; // 필요하다면 sender ID 업데이트
+        });
+
+        socket.on('offer', async (data) => {
+            if (!pc) {
+                createPeerConnection();
+            }
+            senderSocketId = data.senderSocketId; // 중요: 오퍼를 보낸 송신자의 ID 저장
+            statusDiv.textContent = `Status: Received offer from ${senderSocketId}. Creating answer...`;
+            try {
+                await pc.setRemoteDescription(new RTCSessionDescription(data.offer));
+                const answer = await pc.createAnswer();
+                answer.sdp = forceStereoInSDP(answer.sdp); // SDP에 stereo=1 옵션 강제
+                await pc.setLocalDescription(answer);
+                socket.emit('answer', { answer: answer, senderSocketId: senderSocketId });
+                statusDiv.textContent = `Status: Answer sent to ${senderSocketId}`;
+            } catch (e) {
+                console.error('Error handling offer:', e);
+                statusDiv.textContent = 'Error: Could not handle offer.';
+                // connectButton.disabled = false; // 이 부분은 페이지 로드 시 ID 입력 후 자동 연결로 변경되므로 제거
+            }
+        });
+
+        socket.on('candidate', (data) => {
+            if (pc && data.candidate) {
+                pc.addIceCandidate(new RTCIceCandidate(data.candidate)).catch(e => {
+                    console.error('Error adding received ICE candidate:', e);
+                });
+            }
+        });
+
+        socket.on('sender-disconnected', () => {
+            statusDiv.textContent = 'Status: Sender has disconnected.';
+            if (pc) {
+                pc.close();
+                pc = null;
+            }
+            remoteVideo.srcObject = null;
+            // connectButton.disabled = false; // 이 부분은 페이지 로드 시 ID 입력 후 자동 연결로 변경되므로 제거
+            senderSocketId = null;
+            
+            // 오디오 미터 및 웨이브폼 정리
+            if (scriptProcessor) {
+                scriptProcessor.disconnect();
+            }
+            // if (waveformAnimationId) {
+            //     cancelAnimationFrame(waveformAnimationId);
+            // }
+            if (audioContext) {
+                audioContext.close();
+            }
+            audioMeter.style.display = 'none';
+        });
+
+        socket.on('error-message', (message) => {
+            statusDiv.textContent = `Status: Error - ${message}`;
+            // connectButton.disabled = false; // 이 부분은 페이지 로드 시 ID 입력 후 자동 연결로 변경되므로 제거
+        });
+
+        function setupChannelAudio(stream) {
+            if (audioCtx) audioCtx.close();
+            audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            sourceNode = audioCtx.createMediaStreamSource(stream);
+
+            splitterListen = audioCtx.createChannelSplitter(2);
+            gainMuteL = audioCtx.createGain();
+            gainMuteR = audioCtx.createGain();
+            merger = audioCtx.createChannelMerger(2);
+
+            // 기본은 스테레오 (좌/우 둘 다 1로 활성)
+            gainMuteL.gain.value = 1;
+            gainMuteR.gain.value = 1;
+
+            // 연결
+            sourceNode.connect(splitterListen);
+            splitterListen.connect(gainMuteL, 0); // Left
+            splitterListen.connect(gainMuteR, 1); // Right
+            gainMuteL.connect(merger, 0, 0);      // Left → Left
+            gainMuteR.connect(merger, 0, 1);      // Right → Right
+            merger.connect(audioCtx.destination);
+
+            currentListenMode = 'stereo';
+            console.log('[AudioSetup] AudioContext created');
+            console.log('[AudioSetup] gainMuteL / gainMuteR initial value:', gainMuteL.gain.value, gainMuteR.gain.value);
+            console.log('[AudioSetup] Initial listen mode: stereo');
+        }
+
+
+
+        function setListenMode(mode) {
+            if (!splitterListen || !gainMuteL || !gainMuteR || !merger) return;
+
+            // 일단 기존 연결 해제
+            try { gainMuteL.disconnect(); } catch (e) {}
+            try { gainMuteR.disconnect(); } catch (e) {}
+            try { merger.disconnect(); } catch (e) {}
+
+            if (mode === 'left') {
+                gainMuteL.gain.value = 1;
+                gainMuteR.gain.value = 0;
+            } else if (mode === 'right') {
+                gainMuteL.gain.value = 0;
+                gainMuteR.gain.value = 1;
+            } else {
+                gainMuteL.gain.value = 1;
+                gainMuteR.gain.value = 1;
+            }
+
+            gainMuteL.connect(merger, 0, 0); // Left → Left
+            gainMuteR.connect(merger, 0, 1); // Right → Right
+            merger.connect(audioCtx.destination);
+
+            currentListenMode = mode;
+
+
+                // 추가 확인용 로그
+            console.log('[setListenMode] Applied mode:', currentListenMode);
+            console.log('[setListenMode] gainMuteL:', gainMuteL.gain.value, 'gainMuteR:', gainMuteR.gain.value);
+        }
+
+
+        document.getElementById('listenLeft').onclick = () => setListenMode('left');
+        document.getElementById('listenRight').onclick = () => setListenMode('right');
+        document.getElementById('listenStereo').onclick = () => setListenMode('stereo');
+    </script>
+</body>
+</html> 

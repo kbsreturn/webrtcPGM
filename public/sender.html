@@ -1,0 +1,656 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>WebRTC Sender</title>
+    <style>
+        body { font-family: Arial, sans-serif; margin: 20px; background-color: #f4f4f4; color: #333; }
+        h1 { color: #0056b3; }
+        video { 
+            border: 1px solid #ddd; 
+            margin-bottom: 10px; 
+            background-color: #000;
+            max-width: 100%; /* Ensure it fits container */
+            height: auto;    /* Maintain aspect ratio initially */
+            aspect-ratio: 16 / 9; /* Enforce 16:9 for preview */
+            object-fit: contain; /* Show entire video, letterbox if needed */
+        }
+        select, button { padding: 10px; margin-top: 10px; border-radius: 5px; border: 1px solid #ccc; }
+        button { background-color: #007bff; color: white; cursor: pointer; }
+        button:hover { background-color: #0056b3; }
+        .container { background-color: #fff; padding: 20px; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); display: flex; flex-direction: column; align-items: center; }
+        .status { margin-top: 15px; padding: 10px; background-color: #e9ecef; border-radius: 5px; width: calc(100% - 20px); text-align: center;}
+        
+        /* 오디오 웨이브폼 스타일 */
+        .audio-visualizer {
+            margin: 20px 0;
+            padding: 15px;
+            background: #f8f9fa;
+            border-radius: 8px;
+            border: 1px solid #dee2e6;
+            width: 100%;
+            max-width: 600px;
+        }
+        
+        .visualizer-title {
+            font-weight: bold;
+            color: #333;
+            margin-bottom: 10px;
+            text-align: center;
+        }
+        
+        .waveform-container {
+            position: relative;
+            width: 100%;
+            height: 100px;
+            background: #222;
+            border-radius: 6px;
+            overflow: hidden;
+            margin-bottom: 10px;
+        }
+        
+        .waveform-canvas {
+            width: 100%;
+            height: 100%;
+        }
+        
+        .audio-level-info {
+            display: flex;
+            justify-content: space-between;
+            font-size: 12px;
+            color: #666;
+        }
+        
+        .level-meter {
+            width: 100%;
+            height: 20px;
+            background: #e9ecef;
+            border-radius: 10px;
+            overflow: hidden;
+            position: relative;
+            margin-bottom: 10px;
+        }
+        
+        .level-fill {
+            height: 100%;
+            background: linear-gradient(to right, #28a745, #ffc107, #dc3545);
+            border-radius: 10px;
+            transition: width 0.1s ease;
+            min-width: 2px;
+        }
+        
+        .level-peak {
+            position: absolute;
+            top: 0;
+            height: 100%;
+            width: 2px;
+            background: #dc3545;
+            border-radius: 1px;
+            transition: left 0.1s ease;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>WebRTC Sender (Capture Card Streamer)</h1>
+        <video id="localVideo" autoplay playsinline></video><br>
+        
+        <!-- 오디오 웨이브폼 시각화 -->
+        <div class="audio-visualizer">
+            <div class="visualizer-title">오디오 웨이브폼 (채널별)</div>
+            <div class="waveform-container">
+                <canvas id="waveformCanvasL" class="waveform-canvas"></canvas>
+            </div>
+            <div class="audio-level-info"><span>채널 1 (Left)</span></div>
+            <div class="waveform-container">
+                <canvas id="waveformCanvasR" class="waveform-canvas"></canvas>
+            </div>
+            <div class="audio-level-info"><span>채널 2 (Right)</span></div>
+        </div>
+        
+        <div>
+            <label for="videoSource">Video Source:</label>
+            <select id="videoSource"></select>
+        </div>
+        <div>
+            <label for="audioSource">Audio Source:</label>
+            <select id="audioSource"></select>
+        </div>
+        <div style="margin: 10px 0;">
+            <label for="videoBitrate">Video Bitrate (kbps):</label>
+            <input type="number" id="videoBitrate" value="1000" min="100" max="8000" style="width: 100px; margin-left: 10px;">
+        </div>
+        <div style="margin: 10px 0;">
+            <label for="audioBitrate">Audio Bitrate (kbps):</label>
+            <input type="number" id="audioBitrate" value="192" min="32" max="510" style="width: 100px; margin-left: 10px;">
+        </div>
+        <button id="startButton">Start Streaming</button>
+        <button id="testAudioButton" style="margin-left: 10px;">Test Audio</button>
+        <button id="codecButton" style="margin-left: 10px;">Check Codec</button>
+        <div class="status" id="status">Status: Idle</div>
+        <button id="refreshViewerList" style="margin-top:10px;">현재 접속자 목록 새로고침</button>
+        <div id="manualViewerList" style="margin-top:10px;"></div>
+        <div id="viewerList" style="margin-top:20px; width:100%; text-align:left;"></div>
+    </div>
+
+    <script src="/socket.io/socket.io.js"></script>
+    <script>
+        const localVideo = document.getElementById('localVideo');
+        const videoSelect = document.getElementById('videoSource');
+        const audioSelect = document.getElementById('audioSource');
+        const videoBitrate = document.getElementById('videoBitrate');
+        const audioBitrate = document.getElementById('audioBitrate');
+        const startButton = document.getElementById('startButton');
+        const testAudioButton = document.getElementById('testAudioButton');
+        const codecButton = document.getElementById('codecButton');
+        const statusDiv = document.getElementById('status');
+        const socket = io();
+
+        // 오디오 웨이브폼 관련 요소들
+        const waveformCanvasL = document.getElementById('waveformCanvasL');
+        const waveformCanvasR = document.getElementById('waveformCanvasR');
+        
+        let audioContext, splitter, analyserL, analyserR, dataArrayL, dataArrayR, animationIdStereo;
+
+        let localStream;
+        let peerConnections = {}; // viewerSocketId: RTCPeerConnection
+        /*
+        const pc_config = {
+          iceServers: [
+            { urls: 'stun:stun.l.google.com:19302' }
+          ]
+        };
+        */
+        const pc_config = {
+            iceServers: [
+                { urls: 'stun:stun.l.google.com:19302' },
+                { urls: 'stun:stun1.l.google.com:19302' },
+                { urls: 'stun:stun2.l.google.com:19302' },
+                {
+                    urls: 'turn:121.141.4.68:3478',
+                    username: 'webrtcuser',
+                    credential: 'webrtctestpass'
+                }
+            ]
+        };
+
+        // SDP에 stereo=1 옵션 강제 함수
+        function forceStereoInSDP(sdp) {
+            return sdp.replace(/a=fmtp:111 ([^\r\n]*)/g, (line, params) => {
+                if (!/stereo=1/.test(params)) {
+                    params += ';stereo=1;sprop-stereo=1';
+                }
+                return `a=fmtp:111 ${params}`;
+            });
+        }
+
+        // 스테레오 오디오 웨이브폼 초기화
+        function initStereoAudioVisualizer(stream) {
+            if (audioContext) audioContext.close();
+            audioContext = new AudioContext();
+
+            const source = audioContext.createMediaStreamSource(stream);
+            splitter = audioContext.createChannelSplitter(2);
+
+            analyserL = audioContext.createAnalyser();
+            analyserR = audioContext.createAnalyser();
+            analyserL.fftSize = 256;
+            analyserR.fftSize = 256;
+
+            source.connect(splitter);
+            splitter.connect(analyserL, 0);
+            splitter.connect(analyserR, 1);
+
+            dataArrayL = new Uint8Array(analyserL.frequencyBinCount);
+            dataArrayR = new Uint8Array(analyserR.frequencyBinCount);
+
+            // 캔버스 크기 설정
+            waveformCanvasL.width = waveformCanvasL.offsetWidth;
+            waveformCanvasL.height = waveformCanvasL.offsetHeight;
+            waveformCanvasR.width = waveformCanvasR.offsetWidth;
+            waveformCanvasR.height = waveformCanvasR.offsetHeight;
+
+            drawWaveformStereo();
+        }
+
+        // 스테레오 웨이브폼 그리기
+        function drawWaveformStereo() {
+            // Left
+            analyserL.getByteTimeDomainData(dataArrayL);
+            const ctxL = waveformCanvasL.getContext('2d');
+            const widthL = waveformCanvasL.width;
+            const heightL = waveformCanvasL.height;
+            ctxL.fillStyle = '#222';
+            ctxL.fillRect(0, 0, widthL, heightL);
+            ctxL.lineWidth = 2;
+            ctxL.strokeStyle = '#00ff00';
+            ctxL.beginPath();
+            for (let i = 0; i < dataArrayL.length; i++) {
+                const x = (i / dataArrayL.length) * widthL;
+                const y = (dataArrayL[i] / 255) * heightL;
+                if (i === 0) ctxL.moveTo(x, y);
+                else ctxL.lineTo(x, y);
+            }
+            ctxL.stroke();
+
+            // Right
+            analyserR.getByteTimeDomainData(dataArrayR);
+            const ctxR = waveformCanvasR.getContext('2d');
+            const widthR = waveformCanvasR.width;
+            const heightR = waveformCanvasR.height;
+            ctxR.fillStyle = '#222';
+            ctxR.fillRect(0, 0, widthR, heightR);
+            ctxR.lineWidth = 2;
+            ctxR.strokeStyle = '#00aaff';
+            ctxR.beginPath();
+            for (let i = 0; i < dataArrayR.length; i++) {
+                const x = (i / dataArrayR.length) * widthR;
+                const y = (dataArrayR[i] / 255) * heightR;
+                if (i === 0) ctxR.moveTo(x, y);
+                else ctxR.lineTo(x, y);
+            }
+            ctxR.stroke();
+
+            animationIdStereo = requestAnimationFrame(drawWaveformStereo);
+        }
+
+        // 웨이브폼 정리
+        function cleanupAudioVisualizer() {
+            if (animationIdStereo) {
+                cancelAnimationFrame(animationIdStereo);
+            }
+            if (audioContext) {
+                audioContext.close();
+                audioContext = null;
+            }
+        }
+
+        async function getMediaSources() {
+            try {
+                const devices = await navigator.mediaDevices.enumerateDevices();
+                console.log('=== 모든 미디어 장치 목록 ===');
+                devices.forEach(device => {
+                    console.log(`장치: ${device.label} (${device.kind}) - ID: ${device.deviceId}`);
+                    const option = document.createElement('option');
+                    option.value = device.deviceId;
+                    if (device.kind === 'videoinput') {
+                        option.text = device.label || `Camera ${videoSelect.length + 1}`;
+                        videoSelect.appendChild(option);
+                    } else if (device.kind === 'audioinput') {
+                        option.text = device.label || `Microphone ${audioSelect.length + 1}`;
+                        audioSelect.appendChild(option);
+                    }
+                });
+                console.log('=== 오디오 장치 개수:', devices.filter(d => d.kind === 'audioinput').length);
+                console.log('=== 비디오 장치 개수:', devices.filter(d => d.kind === 'videoinput').length);
+            } catch (e) {
+                console.error('Error getting media sources:', e);
+                statusDiv.textContent = 'Error: Could not list media devices.';
+            }
+        }
+
+        async function startStream() {
+            const videoDeviceId = videoSelect.value;
+            const audioDeviceId = audioSelect.value;
+            const constraints = {
+                video: {
+                    deviceId: videoDeviceId ? { exact: videoDeviceId } : undefined,
+                    width: { ideal: 1280 }, // Request 16:9 aspect ratio
+                    height: { ideal: 720 }  // Request 16:9 aspect ratio
+                    // For higher resolution, if supported and bandwidth allows:
+                    // width: { ideal: 1920 },
+                    // height: { ideal: 1080 }
+                },
+                audio: {
+                    deviceId: audioDeviceId ? { exact: audioDeviceId } : undefined,
+                    sampleRate: { ideal: 48000 },
+                    channelCount: { ideal: 2 },
+                    echoCancellation: false,
+                    noiseSuppression: false,
+                    autoGainControl: false,
+                    latency: { ideal: 0.01 },
+                    googEchoCancellation: false,
+                    googAutoGainControl: false,
+                    googNoiseSuppression: false,
+                    googHighpassFilter: false,
+                    googTypingNoiseDetection: false,
+                    googAudioMirroring: false
+                }
+            };
+
+            try {
+                localStream = await navigator.mediaDevices.getUserMedia(constraints);
+                localVideo.srcObject = localStream;
+                
+                // 오디오 웨이브폼 초기화 (스테레오)
+                initStereoAudioVisualizer(localStream);
+                
+                // 오디오 디버깅 정보 출력
+                const audioTracks = localStream.getAudioTracks();
+                const videoTracks = localStream.getVideoTracks();
+                console.log('Audio tracks:', audioTracks.length);
+                console.log('Video tracks:', videoTracks.length);
+                
+                if (audioTracks.length > 0) {
+                    console.log('Audio track enabled:', audioTracks[0].enabled);
+                    console.log('Audio track muted:', audioTracks[0].muted);
+                }
+
+                statusDiv.textContent = 'Status: Streaming local video and audio.';
+                startButton.disabled = true;
+                socket.emit('sender-connect'); // 서버에 송신자임을 알림
+            } catch (e) {
+                console.error('Error getting user media:', e);
+                statusDiv.textContent = `Error: Could not access media devices. ${e.message}`;
+            }
+        }
+
+        socket.on('new-viewer', async (data) => {
+            const viewerSocketId = data.viewerSocketId;
+            const viewerId = data.viewerId || '(ID 없음)';
+            statusDiv.textContent = `Status: New viewer connected: ${viewerSocketId} (ID: ${viewerId}). Creating offer...`;
+            console.log('New viewer request from:', viewerSocketId, 'ViewerId:', viewerId);
+            // viewer 목록에 추가 표시
+            const viewerListDiv = document.getElementById('viewerList');
+            const entry = document.createElement('div');
+            entry.textContent = `Viewer ID: ${viewerId} (Socket: ${viewerSocketId})`;
+            entry.id = `viewer-${viewerSocketId}`;
+            viewerListDiv.appendChild(entry);
+
+            const pc = new RTCPeerConnection(pc_config);
+            peerConnections[viewerSocketId] = pc;
+
+            localStream.getTracks().forEach(track => pc.addTrack(track, localStream));
+
+            // 데이터 레이트 설정 적용
+            setBitrateConstraints(pc);
+            
+            // 비트레이트 모니터링 시작
+            startBitrateMonitoring(pc, viewerSocketId);
+
+            pc.onicecandidate = (event) => {
+                if (event.candidate) {
+                    socket.emit('candidate', { candidate: event.candidate, toSocketId: viewerSocketId });
+                }
+            };
+
+            pc.oniceconnectionstatechange = () => {
+                console.log(`PeerConnection state for ${viewerSocketId}: ${pc.iceConnectionState}`);
+                statusDiv.textContent = `Status: Connection with ${viewerSocketId} is ${pc.iceConnectionState}`;
+                 if (pc.iceConnectionState === 'failed' || pc.iceConnectionState === 'disconnected' || pc.iceConnectionState === 'closed') {
+                    // 연결 실패 또는 종료 처리
+                    delete peerConnections[viewerSocketId];
+                }
+            };
+
+            try {
+                let offer = await pc.createOffer();
+                offer.sdp = forceStereoInSDP(offer.sdp); // SDP에 stereo=1 옵션 강제
+                await pc.setLocalDescription(offer);
+                socket.emit('offer', { offer: offer, viewerSocketId: viewerSocketId });
+                statusDiv.textContent = `Status: Offer sent to ${viewerSocketId}`;
+            } catch (e) {
+                console.error('Error creating offer for viewer:', viewerSocketId, e);
+            }
+        });
+
+        socket.on('answer', async (data) => {
+            const viewerSocketId = data.viewerSocketId;
+            const pc = peerConnections[viewerSocketId];
+            if (pc) {
+                statusDiv.textContent = `Status: Received answer from ${viewerSocketId}. Setting remote description.`;
+                try {
+                    await pc.setRemoteDescription(new RTCSessionDescription(data.answer));
+                } catch (e) {
+                    console.error('Error setting remote description for viewer:', viewerSocketId, e);
+                }
+            } else {
+                console.warn('Received answer for non-existent peer connection:', viewerSocketId);
+            }
+        });
+
+        socket.on('candidate', (data) => {
+            const fromSocketId = data.fromSocketId; // 이 경우 뷰어의 ID
+            const pc = peerConnections[fromSocketId];
+            if (pc && data.candidate) {
+                pc.addIceCandidate(new RTCIceCandidate(data.candidate)).catch(e => {
+                    console.error('Error adding received ICE candidate for viewer:', fromSocketId, e);
+                });
+            }
+        });
+
+        socket.on('viewer-disconnected', (data) => {
+            const viewerSocketId = data.viewerSocketId;
+            const viewerId = data.viewerId;
+            statusDiv.textContent = `Status: Viewer ${viewerSocketId} disconnected.`;
+            if (peerConnections[viewerSocketId]) {
+                peerConnections[viewerSocketId].close();
+                delete peerConnections[viewerSocketId];
+            }
+            // viewer 목록에서 제거
+            const viewerListDiv = document.getElementById('viewerList');
+            const entry = document.getElementById(`viewer-${viewerSocketId}`);
+            if (entry) viewerListDiv.removeChild(entry);
+            // 혹시 viewerId로 된 entry가 있다면 그것도 제거
+            if (viewerId) {
+                const altEntry = Array.from(viewerListDiv.children).find(e => e.textContent.includes(viewerId));
+                if (altEntry) viewerListDiv.removeChild(altEntry);
+            }
+        });
+
+        // 오디오 테스트 함수
+        async function testAudio() {
+            const audioDeviceId = audioSelect.value;
+            if (!audioDeviceId) {
+                statusDiv.textContent = 'Error: Please select an audio device first.';
+                return;
+            }
+
+            try {
+                const constraints = {
+                    audio: { deviceId: { exact: audioDeviceId } },
+                    video: false
+                };
+
+                const testStream = await navigator.mediaDevices.getUserMedia(constraints);
+                const audioTracks = testStream.getAudioTracks();
+                
+                console.log('=== 오디오 테스트 결과 ===');
+                console.log('오디오 트랙 개수:', audioTracks.length);
+                
+                if (audioTracks.length > 0) {
+                    const track = audioTracks[0];
+                    console.log('트랙 활성화 상태:', track.enabled);
+                    console.log('트랙 음소거 상태:', track.muted);
+                    console.log('트랙 레이블:', track.label);
+                    console.log('트랙 설정:', track.getSettings());
+                    
+                    // 테스트용 오디오 웨이브폼 초기화 (스테레오)
+                    initStereoAudioVisualizer(testStream);
+                    
+                    // 3초 후 스트림 정리
+                    setTimeout(() => {
+                        testStream.getTracks().forEach(track => track.stop());
+                        cleanupAudioVisualizer();
+                        statusDiv.textContent = 'Audio Test: Completed. Check waveform above.';
+                    }, 3000);
+                } else {
+                    statusDiv.textContent = 'Audio Test: No audio tracks found!';
+                }
+            } catch (e) {
+                console.error('오디오 테스트 오류:', e);
+                statusDiv.textContent = `Audio Test Error: ${e.message}`;
+            }
+        }
+
+        // 오디오 코덱 정보 확인 함수
+        async function checkAudioCodec() {
+            try {
+                // 기본 오디오 스트림 생성
+                const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+                const audioTrack = stream.getAudioTracks()[0];
+                
+                console.log('=== 오디오 코덱 정보 ===');
+                console.log('오디오 트랙 설정:', audioTrack.getSettings());
+                console.log('오디오 트랙 제약사항:', audioTrack.getConstraints());
+                
+                // RTCPeerConnection 생성하여 코덱 정보 확인
+                const pc = new RTCPeerConnection();
+                pc.addTrack(audioTrack, stream);
+                
+                const offer = await pc.createOffer();
+                console.log('SDP Offer (코덱 정보 포함):', offer.sdp);
+                
+                // SDP에서 오디오 코덱 추출
+                const sdpLines = offer.sdp.split('\n');
+                const audioCodecs = sdpLines.filter(line => 
+                    line.includes('a=rtpmap') && line.includes('audio')
+                );
+                console.log('사용 가능한 오디오 코덱:', audioCodecs);
+                
+                // Opus 코덱 확인
+                const opusCodec = sdpLines.find(line => line.includes('opus'));
+                if (opusCodec) {
+                    console.log('Opus 코덱 사용:', opusCodec);
+                }
+                
+                // 스트림 정리
+                stream.getTracks().forEach(track => track.stop());
+                pc.close();
+                
+                statusDiv.textContent = 'Codec check completed. Check console for details.';
+                
+            } catch (e) {
+                console.error('코덱 확인 오류:', e);
+                statusDiv.textContent = `Codec check error: ${e.message}`;
+            }
+        }
+
+        // 데이터 레이트 설정 함수
+        function setBitrateConstraints(pc) {
+            const videoBitrateValue = parseInt(videoBitrate.value);
+            const audioBitrateValue = parseInt(audioBitrate.value);
+            
+            console.log(`Setting video bitrate: ${videoBitrateValue} kbps`);
+            console.log(`Setting audio bitrate: ${audioBitrateValue} kbps`);
+            
+            // 비디오 트랙에 비트레이트 제약 설정
+            const videoSender = pc.getSenders().find(sender => 
+                sender.track && sender.track.kind === 'video'
+            );
+            
+            if (videoSender) {
+                const params = videoSender.getParameters();
+                if (params.encodings && params.encodings.length > 0) {
+                    params.encodings[0].maxBitrate = videoBitrateValue * 1000; // kbps to bps
+                    videoSender.setParameters(params).then(() => {
+                        console.log('Video bitrate set successfully');
+                    }).catch(e => {
+                        console.error('Failed to set video bitrate:', e);
+                    });
+                }
+            }
+            
+            // 오디오 트랙에 비트레이트 제약 설정 (Opus 코덱의 경우)
+            const audioSender = pc.getSenders().find(sender => 
+                sender.track && sender.track.kind === 'audio'
+            );
+            
+            if (audioSender) {
+                const params = audioSender.getParameters();
+                if (params.encodings && params.encodings.length > 0) {
+                    params.encodings[0].maxBitrate = audioBitrateValue * 1000; // kbps to bps
+                    audioSender.setParameters(params).then(() => {
+                        console.log('Audio bitrate set successfully');
+                    }).catch(e => {
+                        console.error('Failed to set audio bitrate:', e);
+                    });
+                }
+            }
+        }
+
+        // 실시간 비트레이트 모니터링
+        function startBitrateMonitoring(pc, viewerSocketId) {
+            let lastBytesSent = 0;
+            let lastTimestamp = Date.now();
+            
+            const interval = setInterval(async () => {
+                try {
+                    const stats = await pc.getStats();
+                    let totalBytesSent = 0;
+                    let videoBitrate = 0;
+                    let audioBitrate = 0;
+                    
+                    stats.forEach(report => {
+                        if (report.type === 'outbound-rtp') {
+                            if (report.mediaType === 'video') {
+                                videoBitrate = report.bytesSent * 8 / 1000; // kbps
+                                totalBytesSent += report.bytesSent || 0;
+                            } else if (report.mediaType === 'audio') {
+                                audioBitrate = report.bytesSent * 8 / 1000; // kbps
+                                totalBytesSent += report.bytesSent || 0;
+                            }
+                        }
+                    });
+                    
+                    // 데이터 전송량 계산 (이전 값과의 차이)
+                    const bytesDiff = totalBytesSent - lastBytesSent;
+                    const timeDiff = (Date.now() - lastTimestamp) / 1000; // 초 단위
+                    
+                    if (bytesDiff > 0) {
+                        // 서버로 데이터 전송량 전송
+                        socket.emit('data-transferred', {
+                            viewerSocketId: viewerSocketId,
+                            bytesSent: bytesDiff,
+                            totalBytesSent: totalBytesSent,
+                            videoBitrate: videoBitrate,
+                            audioBitrate: audioBitrate,
+                            timestamp: Date.now()
+                        });
+                        
+                        console.log(`Viewer ${viewerSocketId} - Video: ${videoBitrate.toFixed(1)} kbps, Audio: ${audioBitrate.toFixed(1)} kbps, Total: ${(totalBytesSent / 1024 / 1024).toFixed(2)} MB`);
+                    }
+                    
+                    lastBytesSent = totalBytesSent;
+                    lastTimestamp = Date.now();
+                    
+                } catch (e) {
+                    console.error('Bitrate monitoring error:', e);
+                }
+            }, 2000); // 2초마다 체크
+            
+            // PeerConnection이 닫힐 때 모니터링 중지
+            pc.addEventListener('connectionstatechange', () => {
+                if (pc.connectionState === 'closed') {
+                    clearInterval(interval);
+                }
+            });
+        }
+
+        startButton.onclick = startStream;
+        testAudioButton.onclick = testAudio;
+        codecButton.onclick = checkAudioCodec;
+
+        getMediaSources(); // 페이지 로드 시 미디어 장치 목록 가져오기
+        // 소스 변경 시 스트림 재시작
+        videoSelect.addEventListener('change', () => {
+            startStream();
+        });
+        audioSelect.addEventListener('change', () => {
+            startStream();
+        });
+        // 현재 접속자 목록 새로고침 기능
+        document.getElementById('refreshViewerList').onclick = function() {
+            socket.emit('get-viewer-list');
+        };
+        socket.on('viewer-list', (viewerMap) => {
+            const listDiv = document.getElementById('manualViewerList');
+            listDiv.innerHTML = '';
+            Object.entries(viewerMap).forEach(([socketId, viewerId]) => {
+                const div = document.createElement('div');
+                div.textContent = `Viewer ID: ${viewerId} (Socket: ${socketId})`;
+                listDiv.appendChild(div);
+            });
+        });
+    </script>
+</body>
+</html> 
